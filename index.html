@@ -300,9 +300,7 @@
     }
 
     .composer {
-      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-      border-top: 1px solid var(--border);
-      background: #ffffff;
+      padding: 10px 12px;
       display: flex;
       gap: 8px;
       align-items: flex-end;
@@ -337,6 +335,116 @@
     .send-btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+    }
+    .composer-box {
+      border-top: 1px solid var(--border);
+      background: #ffffff;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .attach-preview {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px 0;
+    }
+    .attach-preview.open {
+      display: flex;
+    }
+    .attach-preview img {
+      width: 56px;
+      height: 56px;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #f7f1f4;
+    }
+    .attach-meta {
+      flex: 1;
+      min-width: 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .attach-cancel {
+      flex-shrink: 0;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: #fff;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .photo-btn {
+      flex-shrink: 0;
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      border: 1px solid #dfc8d4;
+      border-radius: 12px;
+      background: #fff;
+      font-size: 19px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .photo-btn:hover {
+      background: #fff0f5;
+      border-color: var(--accent);
+    }
+    .photo-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .bubble.has-image {
+      padding: 6px;
+    }
+    .bubble .chat-img {
+      max-width: 100%;
+      border-radius: 10px;
+      display: block;
+      cursor: zoom-in;
+      background: #f3f4f6;
+    }
+    .bubble .caption {
+      margin-top: 6px;
+      padding: 0 6px 2px;
+    }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(18, 10, 14, 0.9);
+    }
+    .lightbox.open {
+      display: flex;
+    }
+    .lightbox img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 8px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    }
+    .lightbox-close {
+      position: absolute;
+      top: calc(12px + env(safe-area-inset-top));
+      right: 14px;
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+      font-size: 17px;
+      line-height: 1;
+      cursor: pointer;
     }
     .leave-btn {
       border: 1px solid var(--border);
@@ -404,11 +512,26 @@
       </div>
 
       <div id="sendError" style="display:none;padding:6px 14px;background:#fef2f2;color:#b91c1c;font-size:12px;border-top:1px solid #fecaca;"></div>
-      <form class="composer" id="sendForm">
-        <textarea id="msgInput" name="message" rows="1" placeholder="메시지를 입력하세요..." aria-label="메시지 입력"></textarea>
-        <button type="submit" class="send-btn" id="sendBtn">전송</button>
+      <form class="composer-box" id="sendForm">
+        <div class="attach-preview" id="attachPreview">
+          <img id="attachPreviewImg" alt="첨부할 사진" />
+          <div class="attach-meta" id="attachMeta">사진 준비 중...</div>
+          <button type="button" class="attach-cancel" id="attachCancel" aria-label="첨부 취소">✕</button>
+        </div>
+        <div class="composer">
+          <input type="file" id="photoInput" accept="image/*" hidden />
+          <button type="button" class="photo-btn" id="photoBtn" title="사진 첨부" aria-label="사진 첨부">📷</button>
+          <textarea id="msgInput" name="message" rows="1" placeholder="메시지를 입력하세요..." aria-label="메시지 입력"></textarea>
+          <button type="submit" class="send-btn" id="sendBtn">전송</button>
+        </div>
       </form>
     </section>
+  </div>
+
+  <!-- 사진 크게 보기 -->
+  <div class="lightbox" id="lightbox" aria-hidden="true" role="dialog" aria-label="사진 크게 보기">
+    <button type="button" class="lightbox-close" id="lightboxClose" aria-label="닫기">✕</button>
+    <img id="lightboxImg" alt="사진 크게 보기" />
   </div>
 
   <script>
@@ -416,6 +539,7 @@
       const INVITE_CODE = "MUSE-7429";
       const TOPIC = "settalk-7429-mandoo-9c3a1f";
       const BASE_URL = "https://multi-talk-room-default-rtdb.firebaseio.com/rooms/" + TOPIC + "/messages.json";
+      const MESSAGES_BASE = BASE_URL.replace(/\.json$/, "/");
 
       const gateSection = document.getElementById("gateSection");
       const roomSection = document.getElementById("roomSection");
@@ -432,11 +556,23 @@
       const connStatus = document.getElementById("connStatus");
       const roomSubtitle = document.getElementById("roomSubtitle");
       const leaveBtn = document.getElementById("leaveBtn");
+      const photoBtn = document.getElementById("photoBtn");
+      const photoInput = document.getElementById("photoInput");
+      const attachPreview = document.getElementById("attachPreview");
+      const attachPreviewImg = document.getElementById("attachPreviewImg");
+      const attachMeta = document.getElementById("attachMeta");
+      const attachCancel = document.getElementById("attachCancel");
+      const lightbox = document.getElementById("lightbox");
+      const lightboxImg = document.getElementById("lightboxImg");
+      const lightboxClose = document.getElementById("lightboxClose");
 
       let currentName = "";
       let eventSource = null;
       let pollTimer = null;
       const seenIds = new Set();
+      let loadedOnce = false;      // 첫 전체 로딩을 마쳤는지 (이후엔 새 키만 받아옴)
+      let pendingImage = "";       // 전송 대기 중인 data:image/jpeg;base64,...
+      const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
 
       // Quick name chips
       document.querySelectorAll(".chip").forEach((btn) => {
@@ -467,9 +603,57 @@
         return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
       }
 
-      function appendMessage(id, senderRaw, text, unixSec) {
-        if (!text || (id && seenIds.has(id))) return;
-        if (id) seenIds.add(id);
+      function linkifyInto(parent, text) {
+        const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
+        let lastIdx = 0;
+        let match;
+        while ((match = urlRegex.exec(text)) !== null) {
+          if (match.index > lastIdx) {
+            parent.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+          }
+          let rawUrl = match[0];
+          let trail = "";
+          while (/[.,)!?\]」』】]$/.test(rawUrl)) {
+            trail = rawUrl.slice(-1) + trail;
+            rawUrl = rawUrl.slice(0, -1);
+          }
+          const a = document.createElement("a");
+          a.href = rawUrl;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = rawUrl;
+          parent.appendChild(a);
+          if (trail) {
+            parent.appendChild(document.createTextNode(trail));
+          }
+          lastIdx = match.index + match[0].length;
+        }
+        if (lastIdx < text.length) {
+          parent.appendChild(document.createTextNode(text.slice(lastIdx)));
+        }
+      }
+
+      function openLightbox(src) {
+        if (!src) return;
+        lightboxImg.src = src;
+        lightbox.classList.add("open");
+        lightbox.setAttribute("aria-hidden", "false");
+      }
+
+      function closeLightbox() {
+        lightbox.classList.remove("open");
+        lightbox.setAttribute("aria-hidden", "true");
+        lightboxImg.removeAttribute("src");
+      }
+
+      function appendMessage(id, senderRaw, text, unixSec, image) {
+        const safeText = typeof text === "string" ? text : "";
+        const safeImage =
+          typeof image === "string" && image.indexOf("data:image/") === 0 ? image : "";
+        if ((!safeText && !safeImage) || (id && seenIds.has(id))) return;
+        if (id) {
+          seenIds.add(id);
+        }
 
         if (emptyNote && emptyNote.parentNode) {
           emptyNote.remove();
@@ -492,33 +676,23 @@
         senderLine.textContent = sender;
 
         const bubble = document.createElement("div");
-        bubble.className = "bubble";
-        const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
-        let lastIdx = 0;
-        let match;
-        while ((match = urlRegex.exec(text)) !== null) {
-          if (match.index > lastIdx) {
-            bubble.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+        bubble.className = "bubble" + (safeImage ? " has-image" : "");
+        if (safeImage) {
+          const img = document.createElement("img");
+          img.className = "chat-img";
+          img.src = safeImage;
+          img.alt = "사진";
+          img.loading = "lazy";
+          img.addEventListener("click", () => openLightbox(safeImage));
+          bubble.appendChild(img);
+          if (safeText) {
+            const caption = document.createElement("div");
+            caption.className = "caption";
+            linkifyInto(caption, safeText);
+            bubble.appendChild(caption);
           }
-          let rawUrl = match[0];
-          let trail = "";
-          while (/[.,)!?\]」』】]$/.test(rawUrl)) {
-            trail = rawUrl.slice(-1) + trail;
-            rawUrl = rawUrl.slice(0, -1);
-          }
-          const a = document.createElement("a");
-          a.href = rawUrl;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          a.textContent = rawUrl;
-          bubble.appendChild(a);
-          if (trail) {
-            bubble.appendChild(document.createTextNode(trail));
-          }
-          lastIdx = match.index + match[0].length;
-        }
-        if (lastIdx < text.length) {
-          bubble.appendChild(document.createTextNode(text.slice(lastIdx)));
+        } else {
+          linkifyInto(bubble, safeText);
         }
 
         const time = document.createElement("div");
@@ -542,19 +716,60 @@
         });
         for (const [id, msg] of entries) {
           if (!msg || typeof msg !== "object") continue;
-          appendMessage(id, msg.sender, msg.text, msg.time);
+          appendMessage(id, msg.sender, msg.text, msg.time, msg.image);
         }
       }
 
       async function fetchLatest() {
         try {
-          const res = await fetch(BASE_URL);
-          if (!res.ok) return;
-          const data = await res.json();
-          if (data) {
-            renderFirebaseMap(data);
-          } else if (emptyNote && emptyNote.parentNode && seenIds.size === 0) {
-            emptyNote.textContent = "아직 대화가 없어요. 첫 인사를 보내보세요!";
+          if (!loadedOnce) {
+            // 첫 로딩: 최근 80개만 한 번에 (사진 data URL이 오가므로 전체를 매번 받지 않는다)
+            const res = await fetch(BASE_URL + '?orderBy=%22%24key%22&limitToLast=80');
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data) {
+              renderFirebaseMap(data);
+            } else if (emptyNote && emptyNote.parentNode && seenIds.size === 0) {
+              emptyNote.textContent = "아직 대화가 없어요. 첫 인사를 보내보세요!";
+            }
+            loadedOnce = true;
+            connStatus.textContent = "실시간 연결됨";
+            connStatus.classList.add("live");
+            return;
+          }
+
+          // 이후: 키 목록만(작음) 보고 새 메시지만 각각 받아온다.
+          const keyRes = await fetch(BASE_URL + '?shallow=true', { cache: "no-store" });
+          if (!keyRes.ok) return;
+          const keyMap = await keyRes.json();
+          const missing = keyMap && typeof keyMap === "object"
+            ? Object.keys(keyMap).filter((k) => k && !seenIds.has(k))
+            : [];
+          if (missing.length === 0) {
+            connStatus.textContent = "실시간 연결됨";
+            connStatus.classList.add("live");
+            return;
+          }
+
+          const fetched = [];
+          for (const key of missing) {
+            try {
+              const r = await fetch(MESSAGES_BASE + encodeURIComponent(key) + '.json', { cache: "no-store" });
+              if (!r.ok) continue;
+              const msg = await r.json();
+              if (msg && typeof msg === "object") fetched.push({ key: key, msg: msg });
+            } catch (e) {
+              console.error("message fetch error", e);
+            }
+          }
+          fetched.sort((a, b) => {
+            const ta = a.msg.time || 0;
+            const tb = b.msg.time || 0;
+            if (ta !== tb) return ta - tb;
+            return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+          });
+          for (const f of fetched) {
+            appendMessage(f.key, f.msg.sender, f.msg.text, f.msg.time, f.msg.image);
           }
           connStatus.textContent = "실시간 연결됨";
           connStatus.classList.add("live");
@@ -563,7 +778,7 @@
         }
       }
 
-      function connectStream() {
+      async function connectStream() {
         if (eventSource) {
           eventSource.close();
           eventSource = null;
@@ -575,10 +790,10 @@
         connStatus.textContent = "연결 중...";
         connStatus.classList.remove("live");
 
-        fetchLatest();
+        await fetchLatest();
 
         try {
-          eventSource = new EventSource(BASE_URL);
+          eventSource = new EventSource(BASE_URL + '?orderBy=%22%24key%22&limitToLast=40');
           eventSource.addEventListener("open", () => {
             connStatus.textContent = "실시간 연결됨";
             connStatus.classList.add("live");
@@ -590,7 +805,7 @@
                 renderFirebaseMap(evt.data);
               } else if (evt.path && evt.path.length > 1 && evt.data) {
                 const id = evt.path.replace(/^\//, "");
-                appendMessage(id, evt.data.sender, evt.data.text, evt.data.time);
+                appendMessage(id, evt.data.sender, evt.data.text, evt.data.time, evt.data.image);
               }
             } catch (err) {
               console.error("put parse error", err);
@@ -627,6 +842,9 @@
         messagesEl.innerHTML = "";
         messagesEl.appendChild(emptyNote);
         seenIds.clear();
+        loadedOnce = false;
+        clearAttachment();
+        closeLightbox();
         connectStream();
       }
 
@@ -666,24 +884,32 @@
 
       async function sendMessage() {
         const text = msgInput.value.trim();
-        if (!text || !currentName) return;
+        const image = pendingImage;
+        if ((!text && !image) || !currentName) return;
         sendError.style.display = "none";
         sendError.textContent = "";
         sendBtn.disabled = true;
+        photoBtn.disabled = true;
+        if (image) {
+          attachMeta.textContent = "사진 전송 중...";
+        }
         try {
           const chunks = [];
           for (let i = 0; i < text.length; i += 1000) {
             chunks.push(text.slice(i, i + 1000));
           }
-          for (const chunk of chunks) {
+          if (chunks.length === 0) chunks.push("");
+          for (let i = 0; i < chunks.length; i++) {
+            const body = {
+              sender: currentName,
+              text: chunks[i],
+              time: Math.floor(Date.now() / 1000)
+            };
+            if (i === 0 && image) body.image = image;
             const res = await fetch(BASE_URL, {
               method: "POST",
               headers: { "Content-Type": "text/plain;charset=UTF-8" },
-              body: JSON.stringify({
-                sender: currentName,
-                text: chunk,
-                time: Math.floor(Date.now() / 1000)
-              })
+              body: JSON.stringify(body)
             });
             if (!res.ok) {
               const errBody = await res.text().catch(() => "");
@@ -692,14 +918,140 @@
           }
           msgInput.value = "";
           msgInput.style.height = "auto";
+          if (image) clearAttachment();
         } catch (err) {
           sendError.textContent = "전송 실패 (" + (err && err.message ? err.message : "네트워크 오류") + ") — 잠시 후 다시 시도해 주세요.";
           sendError.style.display = "block";
+          if (image) attachMeta.textContent = "전송 실패 — 다시 전송을 눌러 주세요";
         } finally {
           sendBtn.disabled = false;
+          photoBtn.disabled = false;
           msgInput.focus();
         }
       }
+
+      // ── 사진 첨부 ─────────────────────────────────────────────
+      function clearAttachment() {
+        pendingImage = "";
+        if (attachPreview) attachPreview.classList.remove("open");
+        if (attachPreviewImg) attachPreviewImg.removeAttribute("src");
+        if (attachMeta) attachMeta.textContent = "";
+        if (photoInput) photoInput.value = "";
+      }
+
+      // 긴 변을 maxSide로 줄이고 JPEG로 압축한 data URL을 돌려준다.
+      function resizeToJpeg(file, maxSide, quality) {
+        return new Promise((resolve, reject) => {
+          const objectUrl = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            try {
+              let w = img.naturalWidth || img.width;
+              let h = img.naturalHeight || img.height;
+              if (!w || !h) throw new Error("이미지 크기를 읽지 못했어요");
+              const scale = Math.min(1, maxSide / Math.max(w, h));
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+              const canvas = document.createElement("canvas");
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              const dataUrl = canvas.toDataURL("image/jpeg", quality);
+              URL.revokeObjectURL(objectUrl);
+              if (!dataUrl || dataUrl.indexOf("data:image/jpeg") !== 0) {
+                throw new Error("압축에 실패했어요");
+              }
+              resolve(dataUrl);
+            } catch (err) {
+              URL.revokeObjectURL(objectUrl);
+              reject(err);
+            }
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error("이미지를 읽을 수 없어요"));
+          };
+          img.src = objectUrl;
+        });
+      }
+
+      async function handlePhotoFile(file) {
+        if (!file || !currentName) return;
+        sendError.style.display = "none";
+        if (!/^image\//.test(file.type || "")) {
+          sendError.textContent = "이미지 파일만 보낼 수 있어요.";
+          sendError.style.display = "block";
+          return;
+        }
+        if (file.size > MAX_PHOTO_BYTES) {
+          sendError.textContent = "사진이 너무 커요 (25MB 이하만 보낼 수 있어요).";
+          sendError.style.display = "block";
+          return;
+        }
+        attachPreview.classList.add("open");
+        attachMeta.textContent = "사진 준비 중...";
+        try {
+          let dataUrl = await resizeToJpeg(file, 1000, 0.78);
+          if (dataUrl.length > 900000) {
+            dataUrl = await resizeToJpeg(file, 820, 0.7);
+          }
+          if (dataUrl.length > 1400000) {
+            dataUrl = await resizeToJpeg(file, 640, 0.65);
+          }
+          pendingImage = dataUrl;
+          attachPreviewImg.src = dataUrl;
+          const kb = Math.round((dataUrl.length * 3) / 4 / 1024);
+          attachMeta.textContent = "사진 첨부됨 · 약 " + kb + "KB · 전송을 누르면 보내져요";
+        } catch (err) {
+          clearAttachment();
+          sendError.textContent = "사진을 불러오지 못했어요 (" + (err && err.message ? err.message : "오류") + ").";
+          sendError.style.display = "block";
+        }
+      }
+
+      photoBtn.addEventListener("click", () => {
+        if (photoBtn.disabled) return;
+        photoInput.click();
+      });
+
+      photoInput.addEventListener("change", () => {
+        const file = photoInput.files && photoInput.files[0];
+        if (file) handlePhotoFile(file);
+        photoInput.value = "";
+      });
+
+      attachCancel.addEventListener("click", () => {
+        clearAttachment();
+        msgInput.focus();
+      });
+
+      // 클립보드 이미지 붙여넣기 (Ctrl/⌘+V, 모바일 복사)
+      document.addEventListener("paste", (e) => {
+        if (!roomSection.classList.contains("active")) return;
+        const items = (e.clipboardData && e.clipboardData.items) || [];
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.kind === "file" && /^image\//.test(item.type || "")) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              handlePhotoFile(file);
+              return;
+            }
+          }
+        }
+      });
+
+      lightbox.addEventListener("click", (e) => {
+        if (e.target === lightbox) closeLightbox();
+      });
+      lightboxClose.addEventListener("click", closeLightbox);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && lightbox.classList.contains("open")) closeLightbox();
+      });
 
       sendForm.addEventListener("submit", (e) => {
         e.preventDefault();
