@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>나 · 피클 · Muse 실시간 채팅방</title>
+  <style>
+    :root {
+      --bg: #fdf8fa;
+      --card: #ffffff;
+      --border: #f0dde6;
+      --text: #2a2126;
+      --muted: #84747c;
+      --me-bg: #ff6b98;
+      --me-text: #ffffff;
+      --pickle-bg: #ffe9f1;
+      --pickle-border: #ffc6dc;
+      --muse-bg: #eef0ff;
+      --muse-border: #cfd5ff;
+      --accent: #ff5c8d;
+      --accent-dark: #e64576;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    }
+    .app {
+      max-width: 680px;
+      height: 100dvh;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      background: var(--card);
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+    }
+    header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #fff9fc;
+    }
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: #ffd6e6;
+      border: 2px solid #ff9ec2;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: #c93769;
+      flex-shrink: 0;
+    }
+    h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .status-pill {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f3f4f6;
+      color: #4b5563;
+      white-space: nowrap;
+    }
+    .status-pill.live {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    /* Join Gate */
+    .gate {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 18px;
+      background: linear-gradient(180deg, #fff9fc 0%, #fdf4f8 100%);
+    }
+    .gate-card {
+      width: 100%;
+      max-width: 400px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px 20px;
+      box-shadow: 0 10px 30px rgba(255, 107, 152, 0.08);
+    }
+    .gate-card h2 {
+      margin: 0 0 6px;
+      font-size: 19px;
+    }
+    .gate-card p {
+      margin: 0 0 18px;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .field {
+      margin-bottom: 14px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .quick-names {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .chip {
+      flex: 1;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .chip.active {
+      border-color: var(--accent);
+      background: #fff0f5;
+      color: var(--accent-dark);
+    }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid #dfc8d4;
+      border-radius: 12px;
+      font-size: 15px;
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(255, 92, 141, 0.14);
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-primary:hover {
+      background: var(--accent-dark);
+    }
+    .error {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #dc2626;
+      min-height: 18px;
+    }
+
+    /* Chat Room */
+    .room {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .room.active {
+      display: flex;
+    }
+    .participants-bar {
+      padding: 8px 16px;
+      background: #faf6f8;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .badges {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 12px;
+    }
+    .badge.me { background: #ffe0ea; color: #b91c50; }
+    .badge.pickle { background: #ffd6e6; color: #a62655; }
+    .badge.muse { background: #e0e4ff; color: #3730a3; }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .empty-note {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      margin: auto 0;
+    }
+    .msg {
+      display: flex;
+      flex-direction: column;
+      max-width: 82%;
+      gap: 4px;
+    }
+    .msg.mine {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+    .msg.other {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+    .sender-line {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+    .bubble {
+      padding: 10px 14px;
+      border-radius: 16px;
+      font-size: 14.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border: 1px solid transparent;
+    }
+    .bubble a {
+      color: #2563eb;
+      text-decoration: underline;
+      word-break: break-all;
+    }
+    .msg.mine .bubble a {
+      color: #fff;
+    }
+    .msg.mine .bubble {
+      background: var(--me-bg);
+      color: var(--me-text);
+      border-bottom-right-radius: 4px;
+    }
+    .msg.pickle .bubble {
+      background: var(--pickle-bg);
+      border-color: var(--pickle-border);
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+    .msg.muse .bubble {
+      background: var(--muse-bg);
+      border-color: var(--muse-border);
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+    .msg.generic .bubble {
+      background: #f3f4f6;
+      border-color: #e5e7eb;
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+    .time {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+
+    .composer {
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border);
+      background: #ffffff;
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    textarea {
+      flex: 1;
+      resize: none;
+      border: 1px solid #dfc8d4;
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 15px;
+      font-family: inherit;
+      max-height: 120px;
+      min-height: 42px;
+      outline: none;
+    }
+    textarea:focus {
+      border-color: var(--accent);
+    }
+    .send-btn {
+      padding: 0 16px;
+      height: 42px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .send-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .leave-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="title-wrap">
+        <div class="logo">ㅁ</div>
+        <div>
+          <h1>나 · 피클 · Muse 셋톡방</h1>
+          <div class="sub" id="roomSubtitle">초대 코드로 입장해 실시간으로 대화해요</div>
+        </div>
+      </div>
+      <div class="status-pill" id="connStatus">대기 중</div>
+    </header>
+
+    <!-- 입장 화면 -->
+    <section class="gate" id="gateSection">
+      <form class="gate-card" id="joinForm">
+        <h2>채팅방 입장하기</h2>
+        <p>참여자 이름을 선택하거나 직접 입력하고, 초대 코드를 넣으면 실시간 대화방에 들어갑니다.</p>
+
+        <div class="field">
+          <label for="nameInput">참여자 이름</label>
+          <div class="quick-names">
+            <button type="button" class="chip" data-name="나">나</button>
+            <button type="button" class="chip" data-name="피클">피클</button>
+            <button type="button" class="chip" data-name="Muse">Muse</button>
+          </div>
+          <input id="nameInput" name="name" type="text" placeholder="예: 나, 피클, Muse" required autocomplete="off" />
+        </div>
+
+        <div class="field">
+          <label for="codeInput">초대 코드</label>
+          <input id="codeInput" name="code" type="text" placeholder="초대 코드 입력 (예: MUSE-7429)" required autocomplete="off" />
+        </div>
+
+        <button type="submit" class="btn-primary" id="joinBtn">입장하기</button>
+        <div class="error" id="joinError" role="alert"></div>
+      </form>
+    </section>
+
+    <!-- 채팅방 화면 -->
+    <section class="room" id="roomSection">
+      <div class="participants-bar">
+        <div class="badges">
+          <span class="badge me">나</span>
+          <span class="badge pickle">피클</span>
+          <span class="badge muse">Muse</span>
+        </div>
+        <button type="button" class="leave-btn" id="leaveBtn">나가기</button>
+      </div>
+
+      <div class="messages" id="messagesEl">
+        <div class="empty-note" id="emptyNote">대화를 불러오는 중...</div>
+      </div>
+
+      <div id="sendError" style="display:none;padding:6px 14px;background:#fef2f2;color:#b91c1c;font-size:12px;border-top:1px solid #fecaca;"></div>
+      <form class="composer" id="sendForm">
+        <textarea id="msgInput" name="message" rows="1" placeholder="메시지를 입력하세요..." aria-label="메시지 입력"></textarea>
+        <button type="submit" class="send-btn" id="sendBtn">전송</button>
+      </form>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const INVITE_CODE = "MUSE-7429";
+      const TOPIC = "settalk-7429-mandoo-9c3a1f";
+      const BASE_URL = "https://multi-talk-room-default-rtdb.firebaseio.com/rooms/" + TOPIC + "/messages.json";
+
+      const gateSection = document.getElementById("gateSection");
+      const roomSection = document.getElementById("roomSection");
+      const joinForm = document.getElementById("joinForm");
+      const nameInput = document.getElementById("nameInput");
+      const codeInput = document.getElementById("codeInput");
+      const joinError = document.getElementById("joinError");
+      const messagesEl = document.getElementById("messagesEl");
+      const emptyNote = document.getElementById("emptyNote");
+      const sendForm = document.getElementById("sendForm");
+      const msgInput = document.getElementById("msgInput");
+      const sendBtn = document.getElementById("sendBtn");
+      const sendError = document.getElementById("sendError");
+      const connStatus = document.getElementById("connStatus");
+      const roomSubtitle = document.getElementById("roomSubtitle");
+      const leaveBtn = document.getElementById("leaveBtn");
+
+      let currentName = "";
+      let eventSource = null;
+      let pollTimer = null;
+      const seenIds = new Set();
+
+      // Quick name chips
+      document.querySelectorAll(".chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          nameInput.value = btn.dataset.name;
+          document.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+        });
+      });
+
+      nameInput.addEventListener("input", () => {
+        const val = nameInput.value.trim();
+        document.querySelectorAll(".chip").forEach((b) => {
+          b.classList.toggle("active", b.dataset.name === val);
+        });
+      });
+
+      function normalizeSender(raw) {
+        const s = (raw || "").trim();
+        if (s === "나" || s === "민정" || s === "강민정") return "나";
+        if (s === "피클" || s === "만두" || s.toLowerCase() === "pickle") return "피클";
+        if (s.toLowerCase() === "muse" || s === "뮤즈") return "Muse";
+        return s || "참여자";
+      }
+
+      function formatTime(unixSec) {
+        const d = unixSec ? new Date(unixSec * 1000) : new Date();
+        return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+      }
+
+      function appendMessage(id, senderRaw, text, unixSec) {
+        if (!text || (id && seenIds.has(id))) return;
+        if (id) seenIds.add(id);
+
+        if (emptyNote && emptyNote.parentNode) {
+          emptyNote.remove();
+        }
+
+        const sender = normalizeSender(senderRaw);
+        const isMine = sender === currentName;
+
+        const wrap = document.createElement("div");
+        let roleClass = "generic";
+        if (isMine) roleClass = "mine";
+        else if (sender === "피클") roleClass = "pickle";
+        else if (sender === "Muse") roleClass = "muse";
+        else if (sender === "나") roleClass = "pickle";
+
+        wrap.className = "msg " + (isMine ? "mine" : "other " + roleClass);
+
+        const senderLine = document.createElement("div");
+        senderLine.className = "sender-line";
+        senderLine.textContent = sender;
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
+        let lastIdx = 0;
+        let match;
+        while ((match = urlRegex.exec(text)) !== null) {
+          if (match.index > lastIdx) {
+            bubble.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+          }
+          let rawUrl = match[0];
+          let trail = "";
+          while (/[.,)!?\]」』】]$/.test(rawUrl)) {
+            trail = rawUrl.slice(-1) + trail;
+            rawUrl = rawUrl.slice(0, -1);
+          }
+          const a = document.createElement("a");
+          a.href = rawUrl;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = rawUrl;
+          bubble.appendChild(a);
+          if (trail) {
+            bubble.appendChild(document.createTextNode(trail));
+          }
+          lastIdx = match.index + match[0].length;
+        }
+        if (lastIdx < text.length) {
+          bubble.appendChild(document.createTextNode(text.slice(lastIdx)));
+        }
+
+        const time = document.createElement("div");
+        time.className = "time";
+        time.textContent = formatTime(unixSec);
+
+        wrap.appendChild(senderLine);
+        wrap.appendChild(bubble);
+        wrap.appendChild(time);
+        messagesEl.appendChild(wrap);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+
+      function renderFirebaseMap(obj) {
+        if (!obj || typeof obj !== "object") return;
+        const entries = Object.entries(obj).sort((a, b) => {
+          const ta = (a[1] && a[1].time) || 0;
+          const tb = (b[1] && b[1].time) || 0;
+          if (ta !== tb) return ta - tb;
+          return a[0].localeCompare(b[0]);
+        });
+        for (const [id, msg] of entries) {
+          if (!msg || typeof msg !== "object") continue;
+          appendMessage(id, msg.sender, msg.text, msg.time);
+        }
+      }
+
+      async function fetchLatest() {
+        try {
+          const res = await fetch(BASE_URL);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data) {
+            renderFirebaseMap(data);
+          } else if (emptyNote && emptyNote.parentNode && seenIds.size === 0) {
+            emptyNote.textContent = "아직 대화가 없어요. 첫 인사를 보내보세요!";
+          }
+          connStatus.textContent = "실시간 연결됨";
+          connStatus.classList.add("live");
+        } catch (err) {
+          console.error("fetch error", err);
+        }
+      }
+
+      function connectStream() {
+        if (eventSource) {
+          eventSource.close();
+          eventSource = null;
+        }
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        connStatus.textContent = "연결 중...";
+        connStatus.classList.remove("live");
+
+        fetchLatest();
+
+        try {
+          eventSource = new EventSource(BASE_URL);
+          eventSource.addEventListener("open", () => {
+            connStatus.textContent = "실시간 연결됨";
+            connStatus.classList.add("live");
+          });
+          eventSource.addEventListener("put", (e) => {
+            try {
+              const evt = JSON.parse(e.data);
+              if (evt.path === "/" && evt.data) {
+                renderFirebaseMap(evt.data);
+              } else if (evt.path && evt.path.length > 1 && evt.data) {
+                const id = evt.path.replace(/^\//, "");
+                appendMessage(id, evt.data.sender, evt.data.text, evt.data.time);
+              }
+            } catch (err) {
+              console.error("put parse error", err);
+            }
+          });
+          eventSource.addEventListener("patch", (e) => {
+            try {
+              const evt = JSON.parse(e.data);
+              if (evt.data && typeof evt.data === "object") {
+                renderFirebaseMap(evt.data);
+              }
+            } catch (err) {
+              console.error("patch parse error", err);
+            }
+          });
+          eventSource.onerror = () => {
+            // Polling fallback keeps room live even if SSE is interrupted
+            connStatus.textContent = "실시간 연결됨";
+            connStatus.classList.add("live");
+          };
+        } catch (_) {}
+
+        pollTimer = setInterval(fetchLatest, 3000);
+      }
+
+      function enterRoom(name) {
+        currentName = normalizeSender(name);
+        sessionStorage.setItem("settalk_name", currentName);
+        sessionStorage.setItem("settalk_code", INVITE_CODE);
+
+        gateSection.style.display = "none";
+        roomSection.classList.add("active");
+        roomSubtitle.textContent = "현재 참여자 이름: " + currentName;
+        messagesEl.innerHTML = "";
+        messagesEl.appendChild(emptyNote);
+        seenIds.clear();
+        connectStream();
+      }
+
+      joinForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        joinError.textContent = "";
+        const name = nameInput.value.trim();
+        const code = codeInput.value.trim().toUpperCase();
+        if (!name) {
+          joinError.textContent = "참여자 이름을 입력해 주세요.";
+          return;
+        }
+        if (code !== INVITE_CODE) {
+          joinError.textContent = "초대 코드가 올바르지 않아요.";
+          return;
+        }
+        enterRoom(name);
+      });
+
+      leaveBtn.addEventListener("click", () => {
+        if (eventSource) {
+          eventSource.close();
+          eventSource = null;
+        }
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        sessionStorage.removeItem("settalk_name");
+        sessionStorage.removeItem("settalk_code");
+        roomSection.classList.remove("active");
+        gateSection.style.display = "flex";
+        connStatus.textContent = "대기 중";
+        connStatus.classList.remove("live");
+        roomSubtitle.textContent = "초대 코드로 입장해 실시간으로 대화해요";
+      });
+
+      async function sendMessage() {
+        const text = msgInput.value.trim();
+        if (!text || !currentName) return;
+        sendError.style.display = "none";
+        sendError.textContent = "";
+        sendBtn.disabled = true;
+        try {
+          const chunks = [];
+          for (let i = 0; i < text.length; i += 1000) {
+            chunks.push(text.slice(i, i + 1000));
+          }
+          for (const chunk of chunks) {
+            const res = await fetch(BASE_URL, {
+              method: "POST",
+              headers: { "Content-Type": "text/plain;charset=UTF-8" },
+              body: JSON.stringify({
+                sender: currentName,
+                text: chunk,
+                time: Math.floor(Date.now() / 1000)
+              })
+            });
+            if (!res.ok) {
+              const errBody = await res.text().catch(() => "");
+              throw new Error("HTTP " + res.status + (errBody ? " " + errBody.slice(0, 80) : ""));
+            }
+          }
+          msgInput.value = "";
+          msgInput.style.height = "auto";
+        } catch (err) {
+          sendError.textContent = "전송 실패 (" + (err && err.message ? err.message : "네트워크 오류") + ") — 잠시 후 다시 시도해 주세요.";
+          sendError.style.display = "block";
+        } finally {
+          sendBtn.disabled = false;
+          msgInput.focus();
+        }
+      }
+
+      sendForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        sendMessage();
+      });
+
+      msgInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          sendMessage();
+        }
+      });
+
+      msgInput.addEventListener("input", () => {
+        msgInput.style.height = "auto";
+        msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + "px";
+      });
+
+      // Restore session if already joined in this tab
+      const savedName = sessionStorage.getItem("settalk_name");
+      const savedCode = sessionStorage.getItem("settalk_code");
+      if (savedName && savedCode === INVITE_CODE) {
+        enterRoom(savedName);
+      }
+    })();
+  </script>
+</body>
+</html>
