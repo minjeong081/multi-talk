@@ -500,9 +500,9 @@
 
     <!-- 입장 화면 -->
     <section class="gate" id="gateSection">
-      <form class="gate-card" id="joinForm">
+      <form class="gate-card" id="joinForm" autocomplete="on">
         <h2>채팅방 입장하기</h2>
-        <p>참여자 이름을 선택하거나 직접 입력하고, 초대 코드를 넣으면 실시간 대화방에 들어갑니다.</p>
+        <p>참여자 이름을 선택하거나 직접 입력하고, 초대 코드를 넣으면 실시간 대화방에 들어갑니다. 한 번 입장하면 다음부터는 자동으로 들어가요. (나가기를 누를 때만 초기화)</p>
 
         <div class="field">
           <label for="nameInput">참여자 이름</label>
@@ -511,12 +511,12 @@
             <button type="button" class="chip" data-name="피클">피클</button>
             <button type="button" class="chip" data-name="Muse">Muse</button>
           </div>
-          <input id="nameInput" name="name" type="text" placeholder="예: 나, 피클, Muse" required autocomplete="off" />
+          <input id="nameInput" name="name" type="text" placeholder="예: 나, 피클, Muse" required autocomplete="on" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" />
         </div>
 
         <div class="field">
           <label for="codeInput">초대 코드</label>
-          <input id="codeInput" name="code" type="text" placeholder="초대 코드 입력 (예: MUSE-7429)" required autocomplete="off" />
+          <input id="codeInput" name="code" type="text" placeholder="초대 코드 입력" required autocomplete="on" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" />
         </div>
 
         <button type="submit" class="btn-primary" id="joinBtn">입장하기</button>
@@ -565,8 +565,10 @@
 
   <script>
     (function () {
-      const INVITE_CODE = "MUSE-7429";
+      // 초대 코드는 공개 저장소 소스에 평문으로 두지 않고 SHA-256 해시로만 검증한다.
+      const INVITE_CODE_HASH = "d6feb00e353717b4a0b8bb2ff10bbafc74871bb41ec217e083848535605636ba";
       const TOPIC = "settalk-7429-mandoo-9c3a1f";
+      const STORAGE_KEYS = { name: "settalk_name", codeHash: "settalk_code_hash" };
       const BASE_URL = "https://multi-talk-room-default-rtdb.firebaseio.com/rooms/" + TOPIC + "/messages.json";
       const MESSAGES_BASE = BASE_URL.replace(/\.json$/, "/");
 
@@ -988,8 +990,9 @@
 
       function enterRoom(name) {
         currentName = normalizeSender(name);
-        sessionStorage.setItem("settalk_name", currentName);
-        sessionStorage.setItem("settalk_code", INVITE_CODE);
+        // 한 번 입장하면 다음부터 자동 입장: 이름과 코드 해시를 이 기기에 영구 저장한다.
+        saved.set(STORAGE_KEYS.name, currentName);
+        saved.set(STORAGE_KEYS.codeHash, INVITE_CODE_HASH);
 
         gateSection.style.display = "none";
         roomSection.classList.add("active");
@@ -1013,15 +1016,20 @@
         e.preventDefault();
         joinError.textContent = "";
         const name = nameInput.value.trim();
-        const code = codeInput.value.trim().toUpperCase();
+        const code = normalizeCode(codeInput.value);
         if (!name) {
           joinError.textContent = "참여자 이름을 입력해 주세요.";
           return;
         }
-        if (code !== INVITE_CODE) {
+        if (!code) {
+          joinError.textContent = "초대 코드를 입력해 주세요.";
+          return;
+        }
+        if (sha256Hex(code) !== INVITE_CODE_HASH) {
           joinError.textContent = "초대 코드가 올바르지 않아요.";
           return;
         }
+        clearInviteFromUrl();
         enterRoom(name);
       });
 
@@ -1034,8 +1042,15 @@
           clearInterval(pollTimer);
           pollTimer = null;
         }
-        sessionStorage.removeItem("settalk_name");
-        sessionStorage.removeItem("settalk_code");
+        // '나가기'를 직접 눌렀을 때만 자동 입장 저장 정보를 지운다.
+        saved.remove(STORAGE_KEYS.name);
+        saved.remove(STORAGE_KEYS.codeHash);
+        try { sessionStorage.removeItem("settalk_code"); } catch (e) {}
+        clearInviteFromUrl();
+        nameInput.value = "";
+        codeInput.value = "";
+        document.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+        joinError.textContent = "";
         roomSection.classList.remove("active");
         gateSection.style.display = "flex";
         connStatus.textContent = "대기 중";
@@ -1231,12 +1246,157 @@
         msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + "px";
       });
 
-      // Restore session if already joined in this tab
-      const savedName = sessionStorage.getItem("settalk_name");
-      const savedCode = sessionStorage.getItem("settalk_code");
-      if (savedName && savedCode === INVITE_CODE) {
-        enterRoom(savedName);
+      // ── 초대 코드 검증(SHA-256) · 자동 입장 저장 ───────────────────────
+      function normalizeCode(raw) {
+        return (raw || "").trim().toUpperCase();
       }
+
+      // 입력값을 SHA-256 16진수 문자열로 바꾼다 (crypto.subtle 없이도 동작하는 순수 JS).
+      function sha256Hex(str) {
+        const bytes = new TextEncoder().encode(str);
+        const bitLen = bytes.length * 8;
+        const total = Math.ceil((bytes.length + 9) / 64) * 64;
+        const buf = new Uint8Array(total);
+        buf.set(bytes);
+        buf[bytes.length] = 0x80;
+        const view = new DataView(buf.buffer);
+        view.setUint32(total - 8, Math.floor(bitLen / 0x100000000));
+        view.setUint32(total - 4, bitLen >>> 0);
+        const K = new Uint32Array([
+          0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+          0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+          0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+          0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+          0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+          0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+          0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+          0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+        ]);
+        let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+        let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+        const w = new Uint32Array(64);
+        for (let off = 0; off < total; off += 64) {
+          for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+          for (let i = 16; i < 64; i++) {
+            const x = w[i - 15];
+            const y = w[i - 2];
+            const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+            const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+          }
+          let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+          for (let i = 0; i < 64; i++) {
+            const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+            const ch = (e & f) ^ (~e & g);
+            const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+            const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const t2 = (S0 + maj) >>> 0;
+            h = g; g = f; f = e; e = (d + t1) >>> 0;
+            d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+          }
+          h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+          h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+        }
+        return [h0, h1, h2, h3, h4, h5, h6, h7]
+          .map((v) => v.toString(16).padStart(8, "0"))
+          .join("");
+      }
+
+      // localStorage 영구 저장. 저장이 막힌 환경(사생활 보호 모드 등)에선 sessionStorage로 대체.
+      const saved = {
+        get(key) {
+          try {
+            const v = localStorage.getItem(key);
+            if (v !== null) return v;
+          } catch (e) {}
+          try { return sessionStorage.getItem(key); } catch (e) { return null; }
+        },
+        set(key, value) {
+          try { localStorage.setItem(key, value); } catch (e) {}
+          try { sessionStorage.setItem(key, value); } catch (e) {}
+        },
+        remove(key) {
+          try { localStorage.removeItem(key); } catch (e) {}
+          try { sessionStorage.removeItem(key); } catch (e) {}
+        }
+      };
+
+      // 북마크용 주소 지원: .../multi-talk/#code=<초대코드>&name=나
+      // 코드는 주소 해시(#)에만 있으므로 서버로 전송되지 않는다.
+      function readHashParams() {
+        const raw = (location.hash || "").replace(/^#/, "");
+        const params = {};
+        if (!raw) return params;
+        raw.split("&").forEach((part) => {
+          if (!part) return;
+          const idx = part.indexOf("=");
+          const k = idx >= 0 ? part.slice(0, idx) : part;
+          const v = idx >= 0 ? part.slice(idx + 1) : "";
+          try { params[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, " ")); }
+          catch (e) { params[k] = v; }
+        });
+        return params;
+      }
+
+      function clearInviteFromUrl() {
+        try {
+          const url = new URL(location.href);
+          url.hash = "";
+          ["code", "name", "room"].forEach((k) => url.searchParams.delete(k));
+          history.replaceState(null, "", url.pathname + url.search);
+        } catch (e) {}
+      }
+
+      // 페이지를 열었을 때: 저장된 이름·코드 해시가 있으면 코드 입력 화면 없이 자동 입장.
+      function initSession() {
+        const hashParams = readHashParams();
+        const query = new URLSearchParams(location.search);
+        const urlCode = normalizeCode(hashParams.code || query.get("code") || query.get("room") || "");
+        const urlName = (hashParams.name || query.get("name") || "").trim();
+
+        let savedName = (saved.get(STORAGE_KEYS.name) || "").trim();
+        let savedHash = saved.get(STORAGE_KEYS.codeHash) || "";
+
+        // 이전 버전(sessionStorage에 평문 코드 저장)에서 넘어온 세션은 localStorage로 승격
+        try {
+          const legacyName = sessionStorage.getItem("settalk_name") || "";
+          const legacyCode = sessionStorage.getItem("settalk_code") || "";
+          if (legacyCode && sha256Hex(normalizeCode(legacyCode)) === INVITE_CODE_HASH) {
+            if (!savedName && legacyName) savedName = legacyName.trim();
+            saved.set(STORAGE_KEYS.name, savedName || "나");
+            saved.set(STORAGE_KEYS.codeHash, INVITE_CODE_HASH);
+            savedHash = INVITE_CODE_HASH;
+            sessionStorage.removeItem("settalk_code");
+          }
+        } catch (e) {}
+
+        const urlCodeValid = !!urlCode && sha256Hex(urlCode) === INVITE_CODE_HASH;
+        let hasSavedAccess = savedHash === INVITE_CODE_HASH;
+
+        if (urlCodeValid) {
+          // 유효한 북마크/링크 코드는 이 기기에도 저장해 다음부터 자동 입장되게 한다.
+          hasSavedAccess = true;
+          saved.set(STORAGE_KEYS.codeHash, INVITE_CODE_HASH);
+          if (!savedName && urlName) {
+            savedName = normalizeSender(urlName);
+            saved.set(STORAGE_KEYS.name, savedName);
+          }
+        }
+
+        if (hasSavedAccess && savedName) {
+          if (urlCodeValid) clearInviteFromUrl(); // 저장됐으니 주소창에 코드를 남기지 않는다
+          enterRoom(savedName);
+          return;
+        }
+
+        if (urlCodeValid) {
+          // 코드는 있지만 이름이 없는 첫 방문: 코드를 채워 두고 이름만 입력받는다.
+          codeInput.value = urlCode;
+          nameInput.focus();
+        }
+      }
+      initSession();
     })();
   </script>
 </body>
