@@ -190,6 +190,7 @@
       display: none;
       flex-direction: column;
       min-height: 0;
+      position: relative;
     }
     .room.active {
       display: flex;
@@ -226,6 +227,33 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
+      /* 모바일 크롬 스크롤 앵커링이 스크롤 위치를 임의로 보정하지 않게 막는다. 스크롤 위치는 스크립트가 직접 관리 */
+      overflow-anchor: none;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    .new-msg-btn {
+      position: absolute;
+      left: 50%;
+      bottom: calc(74px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 14px;
+      border: 1px solid var(--pickle-border);
+      border-radius: 999px;
+      background: #ffffff;
+      color: var(--accent-dark);
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(255, 92, 141, 0.28);
+      cursor: pointer;
+      z-index: 5;
+    }
+    .new-msg-btn.show {
+      display: inline-flex;
     }
     .empty-note {
       text-align: center;
@@ -510,6 +538,7 @@
       <div class="messages" id="messagesEl">
         <div class="empty-note" id="emptyNote">대화를 불러오는 중...</div>
       </div>
+      <button type="button" class="new-msg-btn" id="newMsgBtn" aria-label="새 메시지 보기">↓ 새 메시지</button>
 
       <div id="sendError" style="display:none;padding:6px 14px;background:#fef2f2;color:#b91c1c;font-size:12px;border-top:1px solid #fecaca;"></div>
       <form class="composer-box" id="sendForm">
@@ -565,6 +594,7 @@
       const lightbox = document.getElementById("lightbox");
       const lightboxImg = document.getElementById("lightboxImg");
       const lightboxClose = document.getElementById("lightboxClose");
+      const newMsgBtn = document.getElementById("newMsgBtn");
 
       let currentName = "";
       let eventSource = null;
@@ -573,6 +603,11 @@
       let loadedOnce = false;      // 첫 전체 로딩을 마쳤는지 (이후엔 새 키만 받아옴)
       let pendingImage = "";       // 전송 대기 중인 data:image/jpeg;base64,...
       const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
+      const NEAR_BOTTOM_PX = 120;  // 바닥에서 이만큼 이내면 '맨 아래를 보고 있다'고 본다
+      let pinnedToBottom = true;   // 사용자가 맨 아래(근처)에 있는지
+      let loadingInitial = false;  // 최초 전체 로딩 중인지 (이 동안에는 스크롤을 건드리지 않는다)
+      let initialImageWaits = [];  // 최초 로딩 때 사진 높이가 잡힐 때까지 기다릴 프로미스들
+      let unseenNewCount = 0;      // 위쪽을 보는 동안 아래에 새로 쌓인 메시지 수
 
       // Quick name chips
       document.querySelectorAll(".chip").forEach((btn) => {
@@ -646,11 +681,63 @@
         lightboxImg.removeAttribute("src");
       }
 
-      function appendMessage(id, senderRaw, text, unixSec, image) {
+      function timeOf(msg) {
+        return (msg && Number(msg.time)) || 0;
+      }
+
+      function compareOrder(aTime, aId, bTime, bId) {
+        if (aTime !== bTime) return aTime - bTime;
+        const x = String(aId);
+        const y = String(bId);
+        return x < y ? -1 : x > y ? 1 : 0;
+      }
+
+      function isNearBottom() {
+        return (
+          messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight <= NEAR_BOTTOM_PX
+        );
+      }
+
+      function updateNewMsgBtn() {
+        if (unseenNewCount > 0) {
+          newMsgBtn.textContent = unseenNewCount > 1 ? "↓ 새 메시지 " + unseenNewCount : "↓ 새 메시지";
+          newMsgBtn.classList.add("show");
+        } else {
+          newMsgBtn.classList.remove("show");
+        }
+      }
+
+      function scrollToBottom() {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        pinnedToBottom = true;
+        unseenNewCount = 0;
+        updateNewMsgBtn();
+      }
+
+      messagesEl.addEventListener("scroll", () => {
+        pinnedToBottom = isNearBottom();
+        if (pinnedToBottom && unseenNewCount > 0) {
+          unseenNewCount = 0;
+          updateNewMsgBtn();
+        }
+      }, { passive: true });
+
+      newMsgBtn.addEventListener("click", () => {
+        scrollToBottom();
+      });
+
+      // 메시지 노드 하나를 만들어 (time, id) 시간순 자리에 끼워 넣는다.
+      // - 이미 그려진 메시지 id는 다시 지우거나 교체하지 않는다 (seenIds로 중복 방지).
+      // - 스크롤은 여기서 무조건 이동하지 않는다:
+      //     최초 로딩(opts.initial)이면 호출한 쪽에서 딱 한 번 맨 아래로,
+      //     새 메시지면 '맨 아래(120px 이내)를 보고 있었거나 본인이 보낸 경우'에만 맨 아래로.
+      //     위쪽 이전 대화를 읽는 중이면 스크롤을 절대 움직이지 않고 ↓ 새 메시지 버튼만 띄운다.
+      function appendMessage(id, senderRaw, text, unixSec, image, opts) {
+        opts = opts || {};
         const safeText = typeof text === "string" ? text : "";
         const safeImage =
           typeof image === "string" && image.indexOf("data:image/") === 0 ? image : "";
-        if ((!safeText && !safeImage) || (id && seenIds.has(id))) return;
+        if ((!safeText && !safeImage) || (id && seenIds.has(id))) return null;
         if (id) {
           seenIds.add(id);
         }
@@ -661,6 +748,8 @@
 
         const sender = normalizeSender(senderRaw);
         const isMine = sender === currentName;
+        const msgTime = Number(unixSec) || 0;
+        const msgId = id || "";
 
         const wrap = document.createElement("div");
         let roleClass = "generic";
@@ -670,6 +759,8 @@
         else if (sender === "나") roleClass = "pickle";
 
         wrap.className = "msg " + (isMine ? "mine" : "other " + roleClass);
+        wrap.dataset.time = String(msgTime);
+        wrap.dataset.id = msgId;
 
         const senderLine = document.createElement("div");
         senderLine.className = "sender-line";
@@ -680,10 +771,23 @@
         if (safeImage) {
           const img = document.createElement("img");
           img.className = "chat-img";
-          img.src = safeImage;
           img.alt = "사진";
-          img.loading = "lazy";
+          img.decoding = "async";
+          img.src = safeImage;
           img.addEventListener("click", () => openLightbox(safeImage));
+          img.addEventListener("load", () => {
+            // 사진 높이가 뒤늦게 잡혀도: 맨 아래를 보고 있었다면 바닥에 붙어 있게,
+            // 최초 로딩 중이면 아래에서 한 번에 맞춘다.
+            if (!loadingInitial && pinnedToBottom) scrollToBottom();
+          });
+          if (loadingInitial) {
+            initialImageWaits.push(new Promise((resolve) => {
+              if (img.complete) return resolve();
+              img.addEventListener("load", resolve, { once: true });
+              img.addEventListener("error", resolve, { once: true });
+              setTimeout(resolve, 4000);
+            }));
+          }
           bubble.appendChild(img);
           if (safeText) {
             const caption = document.createElement("div");
@@ -702,36 +806,91 @@
         wrap.appendChild(senderLine);
         wrap.appendChild(bubble);
         wrap.appendChild(time);
-        messagesEl.appendChild(wrap);
-        messagesEl.scrollTop = messagesEl.scrollHeight;
+
+        // 시간순 정렬 유지: (time, id)가 더 큰 첫 메시지 앞에 끼워 넣고, 없으면 맨 끝에 붙인다.
+        let ref = null;
+        for (let i = 0; i < messagesEl.children.length; i++) {
+          const node = messagesEl.children[i];
+          if (!node.classList || !node.classList.contains("msg")) continue;
+          const nt = Number(node.dataset.time) || 0;
+          const ni = node.dataset.id || "";
+          if (compareOrder(msgTime, msgId, nt, ni) < 0) {
+            ref = node;
+            break;
+          }
+        }
+
+        let prevScrollTop = 0;
+        let prevScrollHeight = 0;
+        let wasNearBottom = true;
+        if (!opts.initial) {
+          prevScrollTop = messagesEl.scrollTop;
+          prevScrollHeight = messagesEl.scrollHeight;
+          wasNearBottom = isNearBottom();
+        }
+
+        if (ref) messagesEl.insertBefore(wrap, ref);
+        else messagesEl.appendChild(wrap);
+
+        if (opts.initial) {
+          // 최초 로딩: 다 그린 뒤 fetchLatest 쪽에서 딱 한 번만 맨 아래로 이동한다.
+          return wrap;
+        }
+
+        if (wasNearBottom || isMine) {
+          // 맨 아래(근처)를 보고 있었거나 방금 본인이 보낸 메시지 → 바닥으로
+          scrollToBottom();
+        } else if (ref) {
+          // 보고 있지 않던 과거 메시지가 위쪽에 끼어 들어온 경우: 읽던 위치를 그대로 유지
+          const elRect = messagesEl.getBoundingClientRect();
+          const wRect = wrap.getBoundingClientRect();
+          if (wRect.bottom < elRect.top) {
+            messagesEl.scrollTop = prevScrollTop + (messagesEl.scrollHeight - prevScrollHeight);
+            pinnedToBottom = isNearBottom();
+          }
+        } else {
+          // 위쪽 이전 대화를 읽는 중: 스크롤을 움직이지 않고 ↓ 새 메시지 버튼만 띄운다
+          unseenNewCount += 1;
+          updateNewMsgBtn();
+        }
+        return wrap;
       }
 
-      function renderFirebaseMap(obj) {
+      function renderFirebaseMap(obj, opts) {
         if (!obj || typeof obj !== "object") return;
         const entries = Object.entries(obj).sort((a, b) => {
-          const ta = (a[1] && a[1].time) || 0;
-          const tb = (b[1] && b[1].time) || 0;
-          if (ta !== tb) return ta - tb;
-          return a[0].localeCompare(b[0]);
+          const ta = timeOf(a[1]);
+          const tb = timeOf(b[1]);
+          return compareOrder(ta, a[0], tb, b[0]);
         });
         for (const [id, msg] of entries) {
           if (!msg || typeof msg !== "object") continue;
-          appendMessage(id, msg.sender, msg.text, msg.time, msg.image);
+          appendMessage(id, msg.sender, msg.text, msg.time, msg.image, opts);
         }
       }
 
       async function fetchLatest() {
         try {
           if (!loadedOnce) {
-            // 첫 로딩: 최근 80개만 한 번에 (사진 data URL이 오가므로 전체를 매번 받지 않는다)
-            const res = await fetch(BASE_URL + '?orderBy=%22%24key%22&limitToLast=80');
+            // 첫 로딩: 방의 메시지를 전부 받아 시간순으로 한 번에 그린 뒤, 딱 한 번 맨 아래로 간다.
+            // (예전에는 orderBy=$key limitToLast=80만 받았는데, 키 순서가 시간순과 어긋난 탓에
+            //  빠진 옛 메시지 18개가 3초 폴링에서 뒤늦게 맨 끝에 붙고, 그때마다 스크롤이
+            //  어제 메시지 위치로 튀었다.)
+            const res = await fetch(BASE_URL, { cache: "no-store" });
             if (!res.ok) return;
             const data = await res.json();
-            if (data) {
-              renderFirebaseMap(data);
+            loadingInitial = true;
+            initialImageWaits = [];
+            if (data && typeof data === "object" && Object.keys(data).length > 0) {
+              renderFirebaseMap(data, { initial: true });
+              // 사진 높이가 잡힌 뒤에 맨 아래로 가야 최종 스크롤 위치가 정확하다
+              await Promise.all(initialImageWaits);
             } else if (emptyNote && emptyNote.parentNode && seenIds.size === 0) {
               emptyNote.textContent = "아직 대화가 없어요. 첫 인사를 보내보세요!";
             }
+            loadingInitial = false;
+            // 최초 입장(초기 로드) 때만 맨 아래로 이동
+            scrollToBottom();
             loadedOnce = true;
             connStatus.textContent = "실시간 연결됨";
             connStatus.classList.add("live");
@@ -762,18 +921,14 @@
               console.error("message fetch error", e);
             }
           }
-          fetched.sort((a, b) => {
-            const ta = a.msg.time || 0;
-            const tb = b.msg.time || 0;
-            if (ta !== tb) return ta - tb;
-            return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
-          });
+          fetched.sort((a, b) => compareOrder(timeOf(a.msg), a.key, timeOf(b.msg), b.key));
           for (const f of fetched) {
             appendMessage(f.key, f.msg.sender, f.msg.text, f.msg.time, f.msg.image);
           }
           connStatus.textContent = "실시간 연결됨";
           connStatus.classList.add("live");
         } catch (err) {
+          loadingInitial = false;
           console.error("fetch error", err);
         }
       }
@@ -841,8 +996,14 @@
         roomSubtitle.textContent = "현재 참여자 이름: " + currentName;
         messagesEl.innerHTML = "";
         messagesEl.appendChild(emptyNote);
+        emptyNote.textContent = "대화를 불러오는 중...";
         seenIds.clear();
         loadedOnce = false;
+        pinnedToBottom = true;
+        loadingInitial = false;
+        initialImageWaits = [];
+        unseenNewCount = 0;
+        updateNewMsgBtn();
         clearAttachment();
         closeLightbox();
         connectStream();
